@@ -9,8 +9,15 @@ create table if not exists public.site_content (
   twitter text,
   linkedin text,
   accent text default '#5bc4d4',
-  nav text[] default array['About','Projects','Articles','Learning']
+  nav text[] default array['About','Projects','Articles','Learning'],
+  learning_skills text[] default array['React','Python','TypeScript','Supabase','Systems'],
+  opportunity_title text default 'Open to opportunities',
+  opportunity_text text default 'Engineering, software, and collaborative problem-solving.'
 );
+
+alter table public.site_content add column if not exists learning_skills text[] default array['React','Python','TypeScript','Supabase','Systems'];
+alter table public.site_content add column if not exists opportunity_title text default 'Open to opportunities';
+alter table public.site_content add column if not exists opportunity_text text default 'Engineering, software, and collaborative problem-solving.';
 
 create table if not exists public.projects (
   id uuid primary key default gen_random_uuid(),

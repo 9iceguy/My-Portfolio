@@ -27,6 +27,9 @@ const defaults = {
   linkedin: '',
   accent: '#5bc4d4',
   nav: ['About', 'Projects', 'Articles', 'Learning'],
+  learning_skills: ['React', 'Python', 'TypeScript', 'Supabase', 'Systems'],
+  opportunity_title: 'Open to opportunities',
+  opportunity_text: 'Engineering, software, and collaborative problem-solving.',
 }
 
 const fallbackProjects = [
@@ -60,6 +63,13 @@ const emptyProject = {
   stars: 0,
 }
 
+const emptyPost = {
+  title: '',
+  summary: '',
+  body: '',
+  published: false,
+}
+
 const getNetworkErrorMessage = (error) => {
   if (error instanceof TypeError) return 'Network request failed. Check your internet connection and Supabase environment variables.'
   return error?.message || 'The request failed.'
@@ -70,6 +80,7 @@ function App() {
   const [githubProjects, setGithubProjects] = useState([])
   const [customProjects, setCustomProjects] = useState([])
   const [posts, setPosts] = useState([])
+  const [adminPosts, setAdminPosts] = useState([])
   const [session, setSession] = useState(null)
   const [adminOpen, setAdminOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -79,6 +90,8 @@ function App() {
   const [status, setStatus] = useState('')
   const [projectDraft, setProjectDraft] = useState(emptyProject)
   const [editingProjectId, setEditingProjectId] = useState(null)
+  const [postDraft, setPostDraft] = useState(emptyPost)
+  const [editingPostId, setEditingPostId] = useState(null)
 
   useEffect(() => {
     fetch('https://api.github.com/users/9iceguy/repos?sort=updated&per_page=100')
@@ -107,9 +120,17 @@ function App() {
     supabase.auth.getSession().then(({ data, error }) => {
       if (error) setStatus(getNetworkErrorMessage(error))
       setSession(data?.session || null)
+      if (data?.session) {
+        supabase.from('posts').select('*').order('created_at', { ascending: false })
+          .then(({ data: allPosts }) => allPosts && setAdminPosts(allPosts))
+      }
     }).catch((error) => setStatus(getNetworkErrorMessage(error)))
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession)
+      if (nextSession) {
+        supabase.from('posts').select('*').order('created_at', { ascending: false })
+          .then(({ data: allPosts }) => allPosts && setAdminPosts(allPosts))
+      }
     })
 
     Promise.all([
@@ -189,6 +210,23 @@ function App() {
     }
   }
 
+  const refreshPosts = async () => {
+    if (!supabase) return
+    try {
+      const { data, error } = await supabase
+        .from('posts')
+        .select('*')
+        .order('created_at', { ascending: false })
+      if (error) setStatus(getNetworkErrorMessage(error))
+      else if (data) {
+        setAdminPosts(data)
+        setPosts(data.filter((post) => post.published))
+      }
+    } catch (error) {
+      setStatus(getNetworkErrorMessage(error))
+    }
+  }
+
   const editProject = (project) => {
     setEditingProjectId(project.id)
     setProjectDraft({
@@ -262,6 +300,63 @@ function App() {
       if (editingProjectId === projectId) resetProjectDraft()
       await refreshProjects()
       setStatus('Project deleted.')
+    } catch (error) {
+      setStatus(getNetworkErrorMessage(error))
+    }
+  }
+
+  const editPost = (post) => {
+    setEditingPostId(post.id)
+    setPostDraft({
+      title: post.title || '',
+      summary: post.summary || '',
+      body: post.body || '',
+      published: post.published !== false,
+    })
+  }
+
+  const resetPostDraft = () => {
+    setEditingPostId(null)
+    setPostDraft(emptyPost)
+  }
+
+  const savePost = async (event) => {
+    event.preventDefault()
+    if (!supabase) {
+      setStatus('Supabase environment variables are not configured.')
+      return
+    }
+
+    setStatus(editingPostId ? 'Updating article...' : 'Adding article...')
+    try {
+      const query = editingPostId
+        ? supabase.from('posts').update(postDraft).eq('id', editingPostId)
+        : supabase.from('posts').insert(postDraft)
+      const { error } = await query
+      if (error) {
+        setStatus(getNetworkErrorMessage(error))
+        return
+      }
+      setStatus(editingPostId ? 'Article updated.' : 'Article added.')
+      resetPostDraft()
+      await refreshPosts()
+    } catch (error) {
+      setStatus(getNetworkErrorMessage(error))
+    }
+  }
+
+  const deletePost = async (postId) => {
+    if (!supabase) return
+    setStatus('Deleting article...')
+    try {
+      const { error } = await supabase.from('posts').delete().eq('id', postId)
+      if (error) {
+        setStatus(getNetworkErrorMessage(error))
+        return
+      }
+      if (editingPostId === postId) resetPostDraft()
+      await refreshPosts()
+      setStatus('Article deleted.')
     } catch (error) {
       setStatus(getNetworkErrorMessage(error))
     }
@@ -384,11 +479,16 @@ function App() {
           <p className="eyebrow">Currently learning</p>
           <h2>Growing every day</h2>
           <div className="skill-list">
-            <span>React</span><span>Python</span><span>TypeScript</span><span>Supabase</span><span>Systems</span>
+            {(content.learning_skills?.length ? content.learning_skills : defaults.learning_skills).map((skill) => (
+              <span key={skill}>{skill}</span>
+            ))}
           </div>
           <div className="experience">
             <BriefcaseBusiness size={20} />
-            <div><strong>Open to opportunities</strong><p>Engineering, software, and collaborative problem-solving.</p></div>
+            <div>
+              <strong>{content.opportunity_title || defaults.opportunity_title}</strong>
+              <p>{content.opportunity_text || defaults.opportunity_text}</p>
+            </div>
           </div>
         </div>
       </section>
@@ -430,6 +530,9 @@ function App() {
                   <label>Email<input type="email" value={content.email} onChange={(e) => setContent({ ...content, email: e.target.value })} /></label>
                   <label>GitHub<input value={content.github} onChange={(e) => setContent({ ...content, github: e.target.value })} /></label>
                   <label>LinkedIn<input value={content.linkedin} onChange={(e) => setContent({ ...content, linkedin: e.target.value })} /></label>
+                  <label>Learning skills (comma separated)<input value={(content.learning_skills || []).join(', ')} onChange={(e) => setContent({ ...content, learning_skills: e.target.value.split(',').map((skill) => skill.trim()).filter(Boolean) })} /></label>
+                  <label>Opportunity title<input value={content.opportunity_title || ''} onChange={(e) => setContent({ ...content, opportunity_title: e.target.value })} /></label>
+                  <label>Opportunity text<textarea value={content.opportunity_text || ''} onChange={(e) => setContent({ ...content, opportunity_text: e.target.value })} /></label>
                   <label>Accent color<input type="color" value={content.accent} onChange={(e) => setContent({ ...content, accent: e.target.value })} /></label>
                   <button type="submit">Save changes</button>
                 </form>
@@ -473,6 +576,38 @@ function App() {
                           <div>
                             <button type="button" onClick={() => editProject(project)}>Edit</button>
                             <button type="button" onClick={() => deleteProject(project.id)}>Delete</button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="project-admin">
+                  <div className="project-admin-heading">
+                    <h3>{editingPostId ? 'Edit article' : 'Add article'}</h3>
+                    {editingPostId && <button type="button" onClick={resetPostDraft}>Cancel edit</button>}
+                  </div>
+                  <form className="admin-form" onSubmit={savePost}>
+                    <label>Title<input required value={postDraft.title} onChange={(e) => setPostDraft({ ...postDraft, title: e.target.value })} /></label>
+                    <label>Summary<textarea value={postDraft.summary} onChange={(e) => setPostDraft({ ...postDraft, summary: e.target.value })} /></label>
+                    <label>Body<textarea value={postDraft.body} onChange={(e) => setPostDraft({ ...postDraft, body: e.target.value })} /></label>
+                    <label className="published-toggle">
+                      <input type="checkbox" checked={postDraft.published} onChange={(e) => setPostDraft({ ...postDraft, published: e.target.checked })} />
+                      Published
+                    </label>
+                    <button type="submit">{editingPostId ? 'Update article' : 'Add article'}</button>
+                  </form>
+                  {adminPosts.length > 0 && (
+                    <div className="project-list">
+                      {adminPosts.map((post) => (
+                        <div className="project-list-row" key={post.id}>
+                          <div>
+                            <strong>{post.title}</strong>
+                            <span>{post.published ? 'Published' : 'Draft'}</span>
+                          </div>
+                          <div>
+                            <button type="button" onClick={() => editPost(post)}>Edit</button>
+                            <button type="button" onClick={() => deletePost(post.id)}>Delete</button>
                           </div>
                         </div>
                       ))}
