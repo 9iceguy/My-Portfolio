@@ -49,6 +49,11 @@ const emptyProject = {
   stars: 0,
 }
 
+const getNetworkErrorMessage = (error) => {
+  if (error instanceof TypeError) return 'Network request failed. Check your internet connection and Supabase environment variables.'
+  return error?.message || 'The request failed.'
+}
+
 function App() {
   const [content, setContent] = useState(defaults)
   const [githubProjects, setGithubProjects] = useState([])
@@ -85,7 +90,10 @@ function App() {
 
     if (!supabase) return
 
-    supabase.auth.getSession().then(({ data }) => setSession(data.session))
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (error) setStatus(getNetworkErrorMessage(error))
+      setSession(data?.session || null)
+    }).catch((error) => setStatus(getNetworkErrorMessage(error)))
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession)
     })
@@ -98,9 +106,10 @@ function App() {
       if (site.data) setContent({ ...defaults, ...site.data })
       if (projects.data) setCustomProjects(projects.data)
       if (articles.data) setPosts(articles.data)
-    })
+    }).catch((error) => setStatus(getNetworkErrorMessage(error)))
 
     supabase.from('analytics').insert({ path: window.location.pathname, event: 'page_view' })
+      .catch((error) => setStatus(getNetworkErrorMessage(error)))
 
     return () => listener.subscription.unsubscribe()
   }, [])
@@ -116,16 +125,24 @@ function App() {
       setStatus('Supabase environment variables are not configured.')
       return
     }
-    const { error } = await supabase.auth.signInWithPassword(login)
-    setStatus(error ? error.message : 'Signed in.')
+    try {
+      const { error } = await supabase.auth.signInWithPassword(login)
+      setStatus(error ? getNetworkErrorMessage(error) : 'Signed in.')
+    } catch (error) {
+      setStatus(getNetworkErrorMessage(error))
+    }
   }
 
   const saveContent = async (event) => {
     event.preventDefault()
     if (!supabase) return
     setStatus('Saving...')
-    const { error } = await supabase.from('site_content').upsert({ id: 1, ...content })
-    setStatus(error ? error.message : 'Portfolio content saved.')
+    try {
+      const { error } = await supabase.from('site_content').upsert({ id: 1, ...content })
+      setStatus(error ? getNetworkErrorMessage(error) : 'Portfolio content saved.')
+    } catch (error) {
+      setStatus(getNetworkErrorMessage(error))
+    }
   }
 
   const sendMessage = async (event) => {
@@ -135,9 +152,13 @@ function App() {
       return
     }
     setStatus('Sending...')
-    const { error } = await supabase.from('messages').insert(message)
-    setStatus(error ? error.message : 'Message sent. Thank you!')
-    if (!error) setMessage({ name: '', email: '', body: '' })
+    try {
+      const { error } = await supabase.from('messages').insert(message)
+      setStatus(error ? getNetworkErrorMessage(error) : 'Message sent. Thank you!')
+      if (!error) setMessage({ name: '', email: '', body: '' })
+    } catch (error) {
+      setStatus(getNetworkErrorMessage(error))
+    }
   }
 
   const signOut = async () => {
@@ -146,8 +167,13 @@ function App() {
 
   const refreshProjects = async () => {
     if (!supabase) return
-    const { data } = await supabase.from('projects').select('*').order('sort_order', { ascending: true })
-    if (data) setCustomProjects(data)
+    try {
+      const { data, error } = await supabase.from('projects').select('*').order('sort_order', { ascending: true })
+      if (error) setStatus(getNetworkErrorMessage(error))
+      else if (data) setCustomProjects(data)
+    } catch (error) {
+      setStatus(getNetworkErrorMessage(error))
+    }
   }
 
   const editProject = (project) => {
@@ -192,32 +218,40 @@ function App() {
     }
 
     setStatus(editingProjectId ? 'Updating project...' : 'Adding project...')
-    const query = editingProjectId
-      ? supabase.from('projects').update(payload).eq('id', editingProjectId)
-      : supabase.from('projects').insert(payload)
-    const { error } = await query
+    try {
+      const query = editingProjectId
+        ? supabase.from('projects').update(payload).eq('id', editingProjectId)
+        : supabase.from('projects').insert(payload)
+      const { error } = await query
 
-    if (error) {
-      setStatus(error.message)
-      return
+      if (error) {
+        setStatus(getNetworkErrorMessage(error))
+        return
+      }
+
+      setStatus(editingProjectId ? 'Project updated.' : 'Project added.')
+      resetProjectDraft()
+      await refreshProjects()
+    } catch (error) {
+      setStatus(getNetworkErrorMessage(error))
     }
-
-    setStatus(editingProjectId ? 'Project updated.' : 'Project added.')
-    resetProjectDraft()
-    await refreshProjects()
   }
 
   const deleteProject = async (projectId) => {
     if (!supabase) return
     setStatus('Deleting project...')
-    const { error } = await supabase.from('projects').delete().eq('id', projectId)
-    if (error) {
-      setStatus(error.message)
-      return
+    try {
+      const { error } = await supabase.from('projects').delete().eq('id', projectId)
+      if (error) {
+        setStatus(getNetworkErrorMessage(error))
+        return
+      }
+      if (editingProjectId === projectId) resetProjectDraft()
+      await refreshProjects()
+      setStatus('Project deleted.')
+    } catch (error) {
+      setStatus(getNetworkErrorMessage(error))
     }
-    if (editingProjectId === projectId) resetProjectDraft()
-    await refreshProjects()
-    setStatus('Project deleted.')
   }
 
   const projects = customProjects.length ? customProjects : (githubProjects.length ? githubProjects : fallbackProjects)
