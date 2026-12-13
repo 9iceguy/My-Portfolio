@@ -109,7 +109,6 @@ function App() {
     }).catch((error) => setStatus(getNetworkErrorMessage(error)))
 
     supabase.from('analytics').insert({ path: window.location.pathname, event: 'page_view' })
-      .catch((error) => setStatus(getNetworkErrorMessage(error)))
 
     return () => listener.subscription.unsubscribe()
   }, [])
