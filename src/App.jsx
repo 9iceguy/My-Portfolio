@@ -35,6 +35,20 @@ const fallbackProjects = [
   { name: 'Gravity-sim', description: 'A gravitational simulation project.', language: 'Python', url: 'https://github.com/9iceguy/Gravity-sim', stars: 0 },
 ]
 
+const emptyProject = {
+  name: '',
+  description: '',
+  language: '',
+  project_type: 'software',
+  github_url: '',
+  drive_url: '',
+  homepage: '',
+  collaborators: '',
+  sort_order: 0,
+  published: true,
+  stars: 0,
+}
+
 function App() {
   const [content, setContent] = useState(defaults)
   const [githubProjects, setGithubProjects] = useState([])
@@ -47,17 +61,22 @@ function App() {
   const [login, setLogin] = useState({ email: '', password: '' })
   const [message, setMessage] = useState({ name: '', email: '', body: '' })
   const [status, setStatus] = useState('')
+  const [projectDraft, setProjectDraft] = useState(emptyProject)
+  const [editingProjectId, setEditingProjectId] = useState(null)
 
   useEffect(() => {
     fetch('https://api.github.com/users/9iceguy/repos?sort=updated&per_page=6')
       .then((response) => response.json())
       .then((repos) => {
         if (Array.isArray(repos)) {
-          setGithubProjects(repos.filter((repo) => !repo.fork).map((repo) => ({
+          setGithubProjects(repos.map((repo) => ({
             name: repo.name,
             description: repo.description || 'No description provided.',
             language: repo.language || 'Code',
             url: repo.html_url,
+            github_url: repo.html_url,
+            project_type: 'software',
+            collaborators: repo.fork ? ['Collaborative repository'] : [],
             stars: repo.stargazers_count,
           })))
         }
@@ -123,6 +142,82 @@ function App() {
 
   const signOut = async () => {
     await supabase?.auth.signOut()
+  }
+
+  const refreshProjects = async () => {
+    if (!supabase) return
+    const { data } = await supabase.from('projects').select('*').order('sort_order', { ascending: true })
+    if (data) setCustomProjects(data)
+  }
+
+  const editProject = (project) => {
+    setEditingProjectId(project.id)
+    setProjectDraft({
+      name: project.name || '',
+      description: project.description || '',
+      language: project.language || '',
+      project_type: project.project_type || 'software',
+      github_url: project.github_url || project.url || '',
+      drive_url: project.drive_url || '',
+      homepage: project.homepage || '',
+      collaborators: (project.collaborators || []).join(', '),
+      sort_order: project.sort_order || 0,
+      published: project.published !== false,
+      stars: project.stars || 0,
+    })
+  }
+
+  const resetProjectDraft = () => {
+    setEditingProjectId(null)
+    setProjectDraft(emptyProject)
+  }
+
+  const saveProject = async (event) => {
+    event.preventDefault()
+    if (!supabase) {
+      setStatus('Supabase environment variables are not configured.')
+      return
+    }
+
+    const collaborators = projectDraft.collaborators
+      .split(',')
+      .map((name) => name.trim())
+      .filter(Boolean)
+
+    const payload = {
+      ...projectDraft,
+      collaborators,
+      sort_order: Number(projectDraft.sort_order) || 0,
+      stars: Number(projectDraft.stars) || 0,
+    }
+
+    setStatus(editingProjectId ? 'Updating project...' : 'Adding project...')
+    const query = editingProjectId
+      ? supabase.from('projects').update(payload).eq('id', editingProjectId)
+      : supabase.from('projects').insert(payload)
+    const { error } = await query
+
+    if (error) {
+      setStatus(error.message)
+      return
+    }
+
+    setStatus(editingProjectId ? 'Project updated.' : 'Project added.')
+    resetProjectDraft()
+    await refreshProjects()
+  }
+
+  const deleteProject = async (projectId) => {
+    if (!supabase) return
+    setStatus('Deleting project...')
+    const { error } = await supabase.from('projects').delete().eq('id', projectId)
+    if (error) {
+      setStatus(error.message)
+      return
+    }
+    if (editingProjectId === projectId) resetProjectDraft()
+    await refreshProjects()
+    setStatus('Project deleted.')
   }
 
   const projects = customProjects.length ? customProjects : (githubProjects.length ? githubProjects : fallbackProjects)
@@ -193,15 +288,29 @@ function App() {
         </div>
         <div className="project-grid">
           {projects.slice(0, 6).map((project) => (
-            <a className="project-card" href={project.url || project.homepage || content.github} target="_blank" rel="noreferrer" key={project.id || project.name}>
+            <article className="project-card" key={project.id || project.name}>
               <div className="project-meta">
-                <span>{project.language || 'Project'}</span>
-                {project.stars !== undefined && <span>{project.stars} stars</span>}
+                <span>{project.project_type === 'hardware' ? 'Hardware' : (project.language || 'Project')}</span>
+                {project.project_type !== 'hardware' && project.stars !== undefined && <span>{project.stars} stars</span>}
               </div>
               <h3>{project.name}</h3>
               <p>{project.description || 'A project built with curiosity and care.'}</p>
+              {project.collaborators?.length > 0 && (
+                <p className="collaborators">With {project.collaborators.join(', ')}</p>
+              )}
+              <div className="project-links">
+                {(project.github_url || project.url) && (
+                  <a href={project.github_url || project.url} target="_blank" rel="noreferrer">GitHub <ArrowUpRight size={14} /></a>
+                )}
+                {project.drive_url && (
+                  <a href={project.drive_url} target="_blank" rel="noreferrer">Google Drive <ArrowUpRight size={14} /></a>
+                )}
+                {!project.github_url && !project.url && !project.drive_url && project.homepage && (
+                  <a href={project.homepage} target="_blank" rel="noreferrer">View project <ArrowUpRight size={14} /></a>
+                )}
+              </div>
               <ChevronRight className="project-arrow" size={18} />
-            </a>
+            </article>
           ))}
         </div>
       </section>
@@ -277,6 +386,52 @@ function App() {
                   <label>Accent color<input type="color" value={content.accent} onChange={(e) => setContent({ ...content, accent: e.target.value })} /></label>
                   <button type="submit">Save changes</button>
                 </form>
+                <div className="project-admin">
+                  <div className="project-admin-heading">
+                    <h3>{editingProjectId ? 'Edit project' : 'Add project'}</h3>
+                    {editingProjectId && <button type="button" onClick={resetProjectDraft}>Cancel edit</button>}
+                  </div>
+                  <form className="admin-form" onSubmit={saveProject}>
+                    <label>Name<input required value={projectDraft.name} onChange={(e) => setProjectDraft({ ...projectDraft, name: e.target.value })} /></label>
+                    <label>Description<textarea value={projectDraft.description} onChange={(e) => setProjectDraft({ ...projectDraft, description: e.target.value })} /></label>
+                    <label>Type
+                      <select value={projectDraft.project_type} onChange={(e) => setProjectDraft({ ...projectDraft, project_type: e.target.value })}>
+                        <option value="software">Software</option>
+                        <option value="hardware">Hardware</option>
+                      </select>
+                    </label>
+                    <label>Language / category<input value={projectDraft.language} onChange={(e) => setProjectDraft({ ...projectDraft, language: e.target.value })} /></label>
+                    <label>GitHub repository URL<input type="url" value={projectDraft.github_url} onChange={(e) => setProjectDraft({ ...projectDraft, github_url: e.target.value })} /></label>
+                    <label>Google Drive URL<input type="url" value={projectDraft.drive_url} onChange={(e) => setProjectDraft({ ...projectDraft, drive_url: e.target.value })} /></label>
+                    <label>Collaborators (comma separated)<input value={projectDraft.collaborators} onChange={(e) => setProjectDraft({ ...projectDraft, collaborators: e.target.value })} placeholder="Jane Doe, John Smith" /></label>
+                    <label>Homepage / other URL<input type="url" value={projectDraft.homepage} onChange={(e) => setProjectDraft({ ...projectDraft, homepage: e.target.value })} /></label>
+                    <div className="project-admin-options">
+                      <label>Sort order<input type="number" value={projectDraft.sort_order} onChange={(e) => setProjectDraft({ ...projectDraft, sort_order: e.target.value })} /></label>
+                      <label>Stars<input type="number" value={projectDraft.stars} onChange={(e) => setProjectDraft({ ...projectDraft, stars: e.target.value })} /></label>
+                      <label className="published-toggle">
+                        <input type="checkbox" checked={projectDraft.published} onChange={(e) => setProjectDraft({ ...projectDraft, published: e.target.checked })} />
+                        Published
+                      </label>
+                    </div>
+                    <button type="submit">{editingProjectId ? 'Update project' : 'Add project'}</button>
+                  </form>
+                  {customProjects.length > 0 && (
+                    <div className="project-list">
+                      {customProjects.map((project) => (
+                        <div className="project-list-row" key={project.id}>
+                          <div>
+                            <strong>{project.name}</strong>
+                            <span>{project.project_type === 'hardware' ? 'Hardware' : 'Software'}</span>
+                          </div>
+                          <div>
+                            <button type="button" onClick={() => editProject(project)}>Edit</button>
+                            <button type="button" onClick={() => deleteProject(project.id)}>Delete</button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
                 <button className="signout" type="button" onClick={signOut}>Sign out</button>
               </>
             )}

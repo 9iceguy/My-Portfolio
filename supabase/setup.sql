@@ -19,11 +19,20 @@ create table if not exists public.projects (
   language text,
   url text,
   homepage text,
+  github_url text,
+  drive_url text,
+  project_type text default 'software',
+  collaborators text[] default array[]::text[],
   stars integer default 0,
   sort_order integer default 0,
   published boolean default true,
   created_at timestamptz default now()
 );
+
+alter table public.projects add column if not exists github_url text;
+alter table public.projects add column if not exists drive_url text;
+alter table public.projects add column if not exists project_type text default 'software';
+alter table public.projects add column if not exists collaborators text[] default array[]::text[];
 
 create table if not exists public.posts (
   id uuid primary key default gen_random_uuid(),
@@ -54,6 +63,17 @@ alter table public.projects enable row level security;
 alter table public.posts enable row level security;
 alter table public.messages enable row level security;
 alter table public.analytics enable row level security;
+
+drop policy if exists "Public can read site content" on public.site_content;
+drop policy if exists "Authenticated users can manage site content" on public.site_content;
+drop policy if exists "Public can read published projects" on public.projects;
+drop policy if exists "Authenticated users can manage projects" on public.projects;
+drop policy if exists "Public can read published posts" on public.posts;
+drop policy if exists "Authenticated users can manage posts" on public.posts;
+drop policy if exists "Anyone can send messages" on public.messages;
+drop policy if exists "Authenticated users can read messages" on public.messages;
+drop policy if exists "Anyone can record analytics" on public.analytics;
+drop policy if exists "Authenticated users can read analytics" on public.analytics;
 
 create policy "Public can read site content" on public.site_content for select using (true);
 create policy "Authenticated users can manage site content" on public.site_content for all using (auth.role() = 'authenticated') with check (auth.role() = 'authenticated');
