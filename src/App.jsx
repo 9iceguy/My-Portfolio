@@ -30,9 +30,20 @@ const defaults = {
 }
 
 const fallbackProjects = [
-  { name: 'Quant-Trader', description: 'A Python project for quantitative trading experiments.', language: 'Python', url: 'https://github.com/9iceguy/Quant-Trader', stars: 0 },
-  { name: 'Study-Desk', description: 'An offline web platform for integrating LLMs into effective studying.', language: 'TypeScript', url: 'https://github.com/9iceguy/Study-Desk', stars: 1 },
-  { name: 'Gravity-sim', description: 'A gravitational simulation project.', language: 'Python', url: 'https://github.com/9iceguy/Gravity-sim', stars: 0 },
+  { name: 'My-Portfolio', description: 'My personal portfolio website.', language: 'JavaScript', url: 'https://github.com/9iceguy/My-Portfolio', github_url: 'https://github.com/9iceguy/My-Portfolio', project_type: 'software', collaborators: [], stars: 0 },
+  { name: 'Quant-Trader', description: 'A Python project for quantitative trading experiments.', language: 'Python', url: 'https://github.com/9iceguy/Quant-Trader', github_url: 'https://github.com/9iceguy/Quant-Trader', project_type: 'software', collaborators: [], stars: 0 },
+  { name: 'Money-wise', description: 'A JavaScript personal finance project.', language: 'JavaScript', url: 'https://github.com/9iceguy/Money-wise', github_url: 'https://github.com/9iceguy/Money-wise', project_type: 'software', collaborators: [], stars: 0 },
+  { name: 'Gravity-sim', description: '3D Gravity Simulator: a C++17 planetary-motion visualizer using NASA/JPL Horizons state vectors.', language: 'C', url: 'https://github.com/9iceguy/Gravity-sim', github_url: 'https://github.com/9iceguy/Gravity-sim', project_type: 'software', collaborators: [], stars: 0 },
+  { name: 'Neo-Ronin', description: 'A Python project.', language: 'Python', url: 'https://github.com/9iceguy/Neo-Ronin', github_url: 'https://github.com/9iceguy/Neo-Ronin', project_type: 'software', collaborators: [], stars: 0 },
+  { name: 'Other-Worlds', description: 'A CSS project.', language: 'CSS', url: 'https://github.com/9iceguy/Other-Worlds', github_url: 'https://github.com/9iceguy/Other-Worlds', project_type: 'software', collaborators: [], stars: 0 },
+  { name: 'Social-media-manager', description: 'A React, Node.js, Express, and SQLite social media management workspace.', language: 'TypeScript', url: 'https://github.com/9iceguy/Social-media-manager', github_url: 'https://github.com/9iceguy/Social-media-manager', project_type: 'software', collaborators: [], stars: 0 },
+  { name: 'Study-Desk', description: 'An offline web platform for integrating LLMs into effective studying. Built collaboratively for the 2026 OSCA Ife Hackathon.', language: 'TypeScript', url: 'https://github.com/9iceguy/Study-Desk', github_url: 'https://github.com/9iceguy/Study-Desk', project_type: 'software', collaborators: ['Hackathon team'], stars: 1 },
+  { name: 'EEE-project', description: 'OAU EEE student records platform and controlled identity-terminal integration.', language: 'JavaScript', url: 'https://github.com/9iceguy/EEE-project', github_url: 'https://github.com/9iceguy/EEE-project', project_type: 'software', collaborators: [], stars: 0 },
+  { name: 'glitch-game', description: 'A game for the Glitch server.', language: 'Code', url: 'https://github.com/9iceguy/glitch-game', github_url: 'https://github.com/9iceguy/glitch-game', project_type: 'software', collaborators: [], stars: 0 },
+  { name: 'glitch-server', description: 'A Python server project.', language: 'Python', url: 'https://github.com/9iceguy/glitch-server', github_url: 'https://github.com/9iceguy/glitch-server', project_type: 'software', collaborators: [], stars: 0 },
+  { name: 'npfn-BE', description: 'A JavaScript backend project.', language: 'JavaScript', url: 'https://github.com/9iceguy/npfn-BE', github_url: 'https://github.com/9iceguy/npfn-BE', project_type: 'software', collaborators: [], stars: 0 },
+  { name: 'npfn', description: 'A JavaScript project.', language: 'JavaScript', url: 'https://github.com/9iceguy/npfn', github_url: 'https://github.com/9iceguy/npfn', project_type: 'software', collaborators: [], stars: 1 },
+  { name: 'firsttimer', description: 'A JavaScript project.', language: 'JavaScript', url: 'https://github.com/9iceguy/firsttimer', github_url: 'https://github.com/9iceguy/firsttimer', project_type: 'software', collaborators: [], stars: 0 },
 ]
 
 const emptyProject = {
@@ -70,8 +81,11 @@ function App() {
   const [editingProjectId, setEditingProjectId] = useState(null)
 
   useEffect(() => {
-    fetch('https://api.github.com/users/9iceguy/repos?sort=updated&per_page=6')
-      .then((response) => response.json())
+    fetch('https://api.github.com/users/9iceguy/repos?sort=updated&per_page=100')
+      .then((response) => {
+        if (!response.ok) throw new Error(`GitHub API returned ${response.status}`)
+        return response.json()
+      })
       .then((repos) => {
         if (Array.isArray(repos)) {
           setGithubProjects(repos.map((repo) => ({
@@ -320,7 +334,7 @@ function App() {
           <a className="text-link" href={content.github} target="_blank" rel="noreferrer">View GitHub <ArrowUpRight size={16} /></a>
         </div>
         <div className="project-grid">
-          {projects.slice(0, 6).map((project) => (
+          {projects.map((project) => (
             <article className="project-card" key={project.id || project.name}>
               <div className="project-meta">
                 <span>{project.project_type === 'hardware' ? 'Hardware' : (project.language || 'Project')}</span>
