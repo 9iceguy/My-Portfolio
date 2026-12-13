@@ -64,6 +64,12 @@ alter table public.posts enable row level security;
 alter table public.messages enable row level security;
 alter table public.analytics enable row level security;
 
+grant usage on schema public to anon, authenticated;
+grant select on public.site_content, public.projects, public.posts to anon, authenticated;
+grant insert on public.messages, public.analytics to anon, authenticated;
+grant all on public.projects, public.posts, public.site_content to authenticated;
+grant select on public.messages to authenticated;
+
 drop policy if exists "Public can read site content" on public.site_content;
 drop policy if exists "Authenticated users can manage site content" on public.site_content;
 drop policy if exists "Public can read published projects" on public.projects;
