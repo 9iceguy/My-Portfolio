@@ -447,7 +447,7 @@ function App() {
                 {project.drive_url && (
                   <a href={project.drive_url} target="_blank" rel="noreferrer">Google Drive <ArrowUpRight size={14} /></a>
                 )}
-                {!project.github_url && !project.url && !project.drive_url && project.homepage && (
+                {(project.github_url || project.drive_url )&& !project.url && project.homepage && (
                   <a href={project.homepage} target="_blank" rel="noreferrer">View project <ArrowUpRight size={14} /></a>
                 )}
               </div>
