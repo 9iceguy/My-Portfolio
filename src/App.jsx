@@ -3,11 +3,15 @@ import { createClient } from '@supabase/supabase-js'
 import {
   ArrowUpRight,
   BriefcaseBusiness,
-  ChevronRight,
+  Check,
+  Clipboard,
+  GitBranch,
   Mail,
   Menu,
+  RefreshCw,
   Search,
   Settings,
+  Terminal,
   X,
 } from 'lucide-react'
 import './App.css'
@@ -25,8 +29,8 @@ const defaults = {
   github: 'https://github.com/9iceguy',
   twitter: 'https://x.com/DadaOlu54110',
   linkedin: '',
-  accent: '#5bc4d4',
-  nav: ['About', 'Projects', 'Articles', 'Learning'],
+  accent: '#27e5ff',
+  nav: ['About', 'Projects', 'Activity', 'Stack', 'Articles', 'Learning'],
   learning_skills: ['React', 'Python', 'TypeScript', 'Supabase', 'Systems'],
   opportunity_title: 'Open to opportunities',
   opportunity_text: 'Engineering, software, and collaborative problem-solving.',
@@ -57,6 +61,7 @@ const emptyProject = {
   github_url: '',
   drive_url: '',
   homepage: '',
+  preview_image: '',
   collaborators: '',
   sort_order: 0,
   published: true,
@@ -75,9 +80,48 @@ const getNetworkErrorMessage = (error) => {
   return error?.message || 'The request failed.'
 }
 
+const fetchGithubActivity = async () => {
+  const pages = await Promise.all([1, 2, 3].map(async (page) => {
+    const response = await fetch(`https://api.github.com/users/9iceguy/events?per_page=100&page=${page}`)
+    if (!response.ok) throw new Error(`GitHub activity could not be loaded (${response.status}).`)
+    return response.json()
+  }))
+  const events = pages.flat().filter((event) => event.created_at)
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const firstDay = new Date(today)
+  firstDay.setDate(firstDay.getDate() - 83)
+  const counts = new Map()
+
+  events.forEach((event) => {
+    const date = new Date(event.created_at)
+    date.setHours(0, 0, 0, 0)
+    if (date >= firstDay && date <= today) {
+      const key = date.toLocaleDateString('en-CA')
+      counts.set(key, (counts.get(key) || 0) + 1)
+    }
+  })
+
+  return Array.from({ length: 84 }, (_, index) => {
+    const date = new Date(firstDay)
+    date.setDate(firstDay.getDate() + index)
+    const key = date.toLocaleDateString('en-CA')
+    return { date: key, count: counts.get(key) || 0 }
+  })
+}
+
+const stackGroups = [
+  { title: 'Languages & frameworks', tools: ['JavaScript', 'TypeScript', 'React', 'Python', 'Node.js'] },
+  { title: 'Backend & data', tools: ['Supabase', 'SQLite', 'Express.js', 'REST APIs'] },
+  { title: 'Engineering workflow', tools: ['Git & GitHub', 'Vite', 'Systems thinking'] },
+]
+
 function App() {
   const [content, setContent] = useState(defaults)
   const [githubProjects, setGithubProjects] = useState([])
+  const [activity, setActivity] = useState([])
+  const [activityLoading, setActivityLoading] = useState(true)
+  const [activityError, setActivityError] = useState('')
   const [customProjects, setCustomProjects] = useState([])
   const [posts, setPosts] = useState([])
   const [adminPosts, setAdminPosts] = useState([])
@@ -85,8 +129,13 @@ function App() {
   const [adminOpen, setAdminOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
+  const [selectedProject, setSelectedProject] = useState(null)
+  const [copiedEmail, setCopiedEmail] = useState(false)
+  const [failedPreviewImages, setFailedPreviewImages] = useState([])
   const [login, setLogin] = useState({ email: '', password: '' })
   const [message, setMessage] = useState({ name: '', email: '', body: '' })
+  const [messageSending, setMessageSending] = useState(false)
+  const [contactFeedback, setContactFeedback] = useState({ message: '', kind: '' })
   const [status, setStatus] = useState('')
   const [projectDraft, setProjectDraft] = useState(emptyProject)
   const [editingProjectId, setEditingProjectId] = useState(null)
@@ -94,6 +143,11 @@ function App() {
   const [editingPostId, setEditingPostId] = useState(null)
 
   useEffect(() => {
+    fetchGithubActivity()
+      .then(setActivity)
+      .catch((error) => setActivityError(error.message || 'GitHub activity could not be loaded.'))
+      .finally(() => setActivityLoading(false))
+
     fetch('https://api.github.com/users/9iceguy/repos?sort=updated&per_page=100')
       .then((response) => {
         if (!response.ok) throw new Error(`GitHub API returned ${response.status}`)
@@ -107,6 +161,7 @@ function App() {
             language: repo.language || 'Code',
             url: repo.html_url,
             github_url: repo.html_url,
+            homepage: repo.homepage || '',
             project_type: 'software',
             collaborators: repo.fork ? ['Collaborative repository'] : [],
             stars: repo.stargazers_count,
@@ -149,8 +204,13 @@ function App() {
   }, [])
 
   useEffect(() => {
-    document.documentElement.style.setProperty('--accent', content.accent || defaults.accent)
-  }, [content.accent])
+    if (!selectedProject) return undefined
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setSelectedProject(null)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [selectedProject])
 
   const handleLogin = async (event) => {
     event.preventDefault()
@@ -181,22 +241,58 @@ function App() {
 
   const sendMessage = async (event) => {
     event.preventDefault()
+    setContactFeedback({ message: '', kind: '' })
     if (!supabase) {
-      setStatus('Contact form is ready, but Supabase is not configured.')
+      const subject = encodeURIComponent(`Portfolio enquiry from ${message.name}`)
+      const body = encodeURIComponent(`Name: ${message.name}\nEmail: ${message.email}\n\n${message.body}`)
+      window.location.href = `mailto:${content.email}?subject=${subject}&body=${body}`
+      setContactFeedback({
+        message: 'Your email app should open with your message ready to send. If it does not, use the email link.',
+        kind: 'pending',
+      })
       return
     }
-    setStatus('Sending...')
+    setMessageSending(true)
+    setContactFeedback({ message: 'Sending your message...', kind: 'pending' })
     try {
       const { error } = await supabase.from('messages').insert(message)
-      setStatus(error ? getNetworkErrorMessage(error) : 'Message sent. Thank you!')
-      if (!error) setMessage({ name: '', email: '', body: '' })
+      if (error) {
+        setContactFeedback({ message: `Could not send your message: ${getNetworkErrorMessage(error)}`, kind: 'error' })
+        return
+      }
+      setMessage({ name: '', email: '', body: '' })
+      setContactFeedback({ message: 'Message sent successfully. Thank you!', kind: 'success' })
     } catch (error) {
-      setStatus(getNetworkErrorMessage(error))
+      setContactFeedback({ message: `Could not send your message: ${getNetworkErrorMessage(error)}`, kind: 'error' })
+    } finally {
+      setMessageSending(false)
     }
   }
 
   const signOut = async () => {
     await supabase?.auth.signOut()
+  }
+
+  const syncActivity = async () => {
+    setActivityLoading(true)
+    setActivityError('')
+    try {
+      setActivity(await fetchGithubActivity())
+    } catch (error) {
+      setActivityError(error.message || 'GitHub activity could not be loaded.')
+    } finally {
+      setActivityLoading(false)
+    }
+  }
+
+  const copyEmail = async () => {
+    try {
+      await navigator.clipboard.writeText(content.email)
+      setCopiedEmail(true)
+      window.setTimeout(() => setCopiedEmail(false), 1800)
+    } catch {
+      setStatus('Could not copy the email address. Use the email link instead.')
+    }
   }
 
   const refreshProjects = async () => {
@@ -237,6 +333,7 @@ function App() {
       github_url: project.github_url || project.url || '',
       drive_url: project.drive_url || '',
       homepage: project.homepage || '',
+      preview_image: project.preview_image || '',
       collaborators: (project.collaborators || []).join(', '),
       sort_order: project.sort_order || 0,
       published: project.published !== false,
@@ -261,8 +358,10 @@ function App() {
       .map((name) => name.trim())
       .filter(Boolean)
 
+    const { preview_image, ...projectFields } = projectDraft
     const payload = {
-      ...projectDraft,
+      ...projectFields,
+      ...(preview_image.trim() ? { preview_image: preview_image.trim() } : {}),
       collaborators,
       sort_order: Number(projectDraft.sort_order) || 0,
       stars: Number(projectDraft.stars) || 0,
@@ -363,6 +462,11 @@ function App() {
   }
 
   const projects = customProjects.length ? customProjects : (githubProjects.length ? githubProjects : fallbackProjects)
+  const navigation = [...(content.nav || defaults.nav)]
+  const requiredNavigation = ['Activity', 'Stack']
+  requiredNavigation.forEach((item) => {
+    if (!navigation.some((navItem) => navItem.toLowerCase() === item.toLowerCase())) navigation.push(item)
+  })
 
   return (
     <main>
@@ -371,7 +475,7 @@ function App() {
           <span>{content.name.split(' ')[0]}</span>Folio
         </a>
         <nav className={menuOpen ? 'nav open' : 'nav'}>
-          {content.nav.map((item) => (
+          {navigation.map((item) => (
             <a key={item} href={`#${item.toLowerCase()}`} onClick={() => setMenuOpen(false)}>{item}</a>
           ))}
         </nav>
@@ -397,11 +501,16 @@ function App() {
 
       <section className="hero" id="top">
         <div className="hero-copy">
-          <p className="eyebrow">Hello! I'm</p>
+          <div className="terminal-prompt"><Terminal size={14} /><span>daniel@dev-workstation:~</span><strong>$</strong><i aria-hidden="true">_</i></div>
+          <p className="eyebrow">Hello! I'm a</p>
           <h1>{content.title}</h1>
           <p className="role">{content.subtitle}</p>
+          <div className="hero-actions">
+            <a href="#projects">Explore projects <ArrowUpRight size={15} /></a>
+            <a href="#activity">View activity <ArrowUpRight size={15} /></a>
+          </div>
         </div>
-        <article className="profile-card" id="about">
+        <article className="profile-card" id="about" aria-labelledby="about-heading">
           <div className="portrait">
             <img
               src="https://avatars.githubusercontent.com/u/113145746?v=4"
@@ -409,8 +518,9 @@ function App() {
             />
           </div>
           <div className="profile-copy">
-            <p className="card-label">About</p>
-            <p>{content.bio}</p>
+            <p className="card-label">Get to know me</p>
+            <h2 className="profile-heading" id="about-heading">About me</h2>
+            <p className="profile-bio">{content.bio}</p>
             <div className="profile-links">
               <a href={content.github} target="_blank" rel="noreferrer" aria-label="GitHub">GH</a>
               {content.linkedin && <a href={content.linkedin} target="_blank" rel="noreferrer" aria-label="LinkedIn">in</a>}
@@ -418,6 +528,42 @@ function App() {
             </div>
           </div>
         </article>
+      </section>
+
+      <section className="activity-section" id="activity">
+        <div className="activity-heading">
+          <div>
+            <p className="eyebrow">Open source</p>
+            <h2><GitBranch size={24} /> GitHub activity</h2>
+            <p>Recent public activity from my GitHub profile.</p>
+          </div>
+          <button className="sync-button" type="button" onClick={syncActivity} disabled={activityLoading}>
+            <RefreshCw size={15} className={activityLoading ? 'spinning' : ''} />
+            {activityLoading ? 'Syncing' : 'Sync'}
+          </button>
+        </div>
+        {activityError ? (
+          <div className="activity-error" role="status">
+            <span>{activityError}</span>
+            <button type="button" onClick={syncActivity}>Try again</button>
+          </div>
+        ) : (
+          <div className="activity-chart" aria-label="Public GitHub activity in the last twelve weeks">
+            <div className="activity-days" aria-hidden="true">
+              <span>Mon</span><span>Wed</span><span>Fri</span>
+            </div>
+            <div className="activity-grid">
+              {activity.map(({ date, count }) => {
+                const level = count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : count <= 6 ? 3 : 4
+                return <span key={date} className="activity-cell" data-level={level} title={`${count} public ${count === 1 ? 'event' : 'events'} on ${date}`} />
+              })}
+            </div>
+            <div className="activity-legend">
+              <a href={content.github} target="_blank" rel="noreferrer">View GitHub profile <ArrowUpRight size={14} /></a>
+              <span>Less <i data-level="0" /><i data-level="1" /><i data-level="2" /><i data-level="3" /><i data-level="4" /> More</span>
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="work-strip" id="projects">
@@ -429,17 +575,33 @@ function App() {
           <a className="text-link" href={content.github} target="_blank" rel="noreferrer">View GitHub <ArrowUpRight size={16} /></a>
         </div>
         <div className="project-grid">
-          {projects.map((project) => (
+          {projects.map((project, index) => (
             <article className="project-card" key={project.id || project.name}>
+              {project.preview_image && !failedPreviewImages.includes(project.preview_image) && (
+                <div className="project-preview">
+                  <img
+                    src={project.preview_image}
+                    alt={`${project.name} website preview`}
+                    loading="lazy"
+                    onError={() => setFailedPreviewImages((failed) => (
+                      failed.includes(project.preview_image) ? failed : [...failed, project.preview_image]
+                    ))}
+                  />
+                  <span>Website preview</span>
+                </div>
+              )}
               <div className="project-meta">
                 <span>{project.project_type === 'hardware' ? 'Hardware' : (project.language || 'Project')}</span>
-                {project.project_type !== 'hardware' && project.stars !== undefined && <span>{project.stars} stars</span>}
+                <span className="project-index">{String(index + 1).padStart(2, '0')}</span>
               </div>
               <h3>{project.name}</h3>
               <p>{project.description || 'A project built with curiosity and care.'}</p>
               {project.collaborators?.length > 0 && (
                 <p className="collaborators">With {project.collaborators.join(', ')}</p>
               )}
+              <button className="project-details-button" type="button" onClick={() => setSelectedProject(project)}>
+                Analyze project <ArrowUpRight size={14} />
+              </button>
               <div className="project-links">
                 {(project.github_url || project.url) && (
                   <a href={project.github_url || project.url} target="_blank" rel="noreferrer">GitHub <ArrowUpRight size={14} /></a>
@@ -447,11 +609,30 @@ function App() {
                 {project.drive_url && (
                   <a href={project.drive_url} target="_blank" rel="noreferrer">Google Drive <ArrowUpRight size={14} /></a>
                 )}
-                {(project.github_url || project.drive_url )&& !project.url && project.homepage && (
-                  <a href={project.homepage} target="_blank" rel="noreferrer">View project <ArrowUpRight size={14} /></a>
+                {project.homepage && (
+                  <a href={project.homepage} target="_blank" rel="noreferrer">Live site <ArrowUpRight size={14} /></a>
                 )}
               </div>
-              <ChevronRight className="project-arrow" size={18} />
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="stack-section" id="stack">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">Tools & technologies</p>
+            <h2>Technical stack</h2>
+          </div>
+          <Terminal size={24} />
+        </div>
+        <div className="stack-grid">
+          {stackGroups.map((group) => (
+            <article className="stack-card" key={group.title}>
+              <h3>{group.title}</h3>
+              <div className="stack-tags">
+                {group.tools.map((tool) => <span key={tool}>{tool}</span>)}
+              </div>
             </article>
           ))}
         </div>
@@ -497,15 +678,73 @@ function App() {
         <div>
           <p className="eyebrow">Get in touch</p>
           <h2>Let's build something meaningful.</h2>
+          <p className="contact-intro">Have a question, an idea, or a project in mind? Send me a note and I’ll get back to you.</p>
+          <div className="footer-contact">
+            <a href={`mailto:${content.email}`}>{content.email}</a>
+            <button type="button" onClick={copyEmail} aria-label="Copy email address">
+              {copiedEmail ? <Check size={15} /> : <Clipboard size={15} />}
+              {copiedEmail ? 'Copied' : 'Copy email'}
+            </button>
+          </div>
         </div>
         <form className="contact-form" onSubmit={sendMessage}>
-          <input required value={message.name} onChange={(e) => setMessage({ ...message, name: e.target.value })} placeholder="Name" />
-          <input required type="email" value={message.email} onChange={(e) => setMessage({ ...message, email: e.target.value })} placeholder="Email" />
-          <textarea required value={message.body} onChange={(e) => setMessage({ ...message, body: e.target.value })} placeholder="Tell me about your project" />
-          <button type="submit">Send message <ArrowUpRight size={16} /></button>
+          <div className="contact-form-heading">
+            <h3>Send a message</h3>
+            <p>I usually reply within a few days.</p>
+          </div>
+          <label className="contact-field">
+            Your name
+            <input required autoComplete="name" value={message.name} onChange={(e) => setMessage({ ...message, name: e.target.value })} placeholder="Jane Smith" />
+          </label>
+          <label className="contact-field">
+            Email address
+            <input required type="email" autoComplete="email" value={message.email} onChange={(e) => setMessage({ ...message, email: e.target.value })} placeholder="jane@example.com" />
+          </label>
+          <label className="contact-field contact-message-field">
+            Message
+            <textarea required value={message.body} onChange={(e) => setMessage({ ...message, body: e.target.value })} placeholder="Tell me a little about what you have in mind..." />
+          </label>
+          <button type="submit" disabled={messageSending}>
+            {messageSending ? 'Sending...' : 'Send message'}
+            {messageSending ? <span className="button-spinner" aria-hidden="true" /> : <ArrowUpRight size={16} />}
+          </button>
+          {contactFeedback.message && (
+            <p className={`contact-feedback ${contactFeedback.kind}`} role="status" aria-live="polite">
+              {contactFeedback.message}
+            </p>
+          )}
         </form>
       </footer>
       {status && <div className="toast">{status}</div>}
+
+      {selectedProject && (
+        <div className="project-modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setSelectedProject(null)}>
+          <section className="project-modal" role="dialog" aria-modal="true" aria-labelledby="project-modal-title">
+            <button className="icon-button project-modal-close" type="button" onClick={() => setSelectedProject(null)} aria-label="Close project details">
+              <X size={18} />
+            </button>
+            <p className="eyebrow">{selectedProject.project_type === 'hardware' ? 'Hardware project' : 'Project deep dive'}</p>
+            <h2 id="project-modal-title">{selectedProject.name}</h2>
+            <p className="project-modal-description">{selectedProject.description || 'A project built with curiosity and care.'}</p>
+            <div className="project-modal-meta">
+              <span>{selectedProject.language || 'Project'}</span>
+              {selectedProject.stars !== undefined && <span>{selectedProject.stars} GitHub stars</span>}
+              {selectedProject.collaborators?.length > 0 && <span>With {selectedProject.collaborators.join(', ')}</span>}
+            </div>
+            <div className="project-modal-links">
+              {(selectedProject.github_url || selectedProject.url) && (
+                <a href={selectedProject.github_url || selectedProject.url} target="_blank" rel="noreferrer">Open repository <ArrowUpRight size={15} /></a>
+              )}
+              {selectedProject.homepage && (
+                <a href={selectedProject.homepage} target="_blank" rel="noreferrer">Visit project <ArrowUpRight size={15} /></a>
+              )}
+              {selectedProject.drive_url && (
+                <a href={selectedProject.drive_url} target="_blank" rel="noreferrer">Project files <ArrowUpRight size={15} /></a>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
 
       {adminOpen && (
         <div className="drawer-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setAdminOpen(false)}>
@@ -533,7 +772,6 @@ function App() {
                   <label>Learning skills (comma separated)<input value={(content.learning_skills || []).join(', ')} onChange={(e) => setContent({ ...content, learning_skills: e.target.value.split(',').map((skill) => skill.trim()).filter(Boolean) })} /></label>
                   <label>Opportunity title<input value={content.opportunity_title || ''} onChange={(e) => setContent({ ...content, opportunity_title: e.target.value })} /></label>
                   <label>Opportunity text<textarea value={content.opportunity_text || ''} onChange={(e) => setContent({ ...content, opportunity_text: e.target.value })} /></label>
-                  <label>Accent color<input type="color" value={content.accent} onChange={(e) => setContent({ ...content, accent: e.target.value })} /></label>
                   <button type="submit">Save changes</button>
                 </form>
                 <div className="project-admin">
@@ -555,6 +793,7 @@ function App() {
                     <label>Google Drive URL<input type="url" value={projectDraft.drive_url} onChange={(e) => setProjectDraft({ ...projectDraft, drive_url: e.target.value })} /></label>
                     <label>Collaborators (comma separated)<input value={projectDraft.collaborators} onChange={(e) => setProjectDraft({ ...projectDraft, collaborators: e.target.value })} placeholder="Jane Doe, John Smith" /></label>
                     <label>Homepage / other URL<input type="url" value={projectDraft.homepage} onChange={(e) => setProjectDraft({ ...projectDraft, homepage: e.target.value })} /></label>
+                    <label>Website screenshot URL<input type="url" value={projectDraft.preview_image} onChange={(e) => setProjectDraft({ ...projectDraft, preview_image: e.target.value })} placeholder="https://example.com/preview.jpg" /></label>
                     <div className="project-admin-options">
                       <label>Sort order<input type="number" value={projectDraft.sort_order} onChange={(e) => setProjectDraft({ ...projectDraft, sort_order: e.target.value })} /></label>
                       <label>Stars<input type="number" value={projectDraft.stars} onChange={(e) => setProjectDraft({ ...projectDraft, stars: e.target.value })} /></label>

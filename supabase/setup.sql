@@ -26,6 +26,7 @@ create table if not exists public.projects (
   language text,
   url text,
   homepage text,
+  preview_image text,
   github_url text,
   drive_url text,
   project_type text default 'software',
@@ -38,6 +39,7 @@ create table if not exists public.projects (
 
 alter table public.projects add column if not exists github_url text;
 alter table public.projects add column if not exists drive_url text;
+alter table public.projects add column if not exists preview_image text;
 alter table public.projects add column if not exists project_type text default 'software';
 alter table public.projects add column if not exists collaborators text[] default array[]::text[];
 
